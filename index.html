@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sea of a Thousand Lanterns — 2D Archipelago RPG</title>
+  <style>
+    :root { --bg: #0b1120; --panel: #162033; --gold: #f59e0b; --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 1rem; }
+    .layout { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 280px 1fr; gap: 1rem; }
+    .card { background: var(--panel); border: 1px solid #293548; border-radius: 10px; padding: 1rem; }
+    h1, h2, h3 { color: var(--gold); margin-top: 0; }
+    canvas { width: 100%; height: 390px; border-radius: 8px; border: 1px solid #334155; display: block; background: #075985; }
+    .stat-row { display: flex; justify-content: space-between; margin: 0.35rem 0; font-size: 0.88rem; }
+    .bar { height: 5px; background: #293548; border-radius: 3px; overflow: hidden; margin-bottom: 0.5rem; }
+    .bar-fill { height: 100%; background: var(--accent); }
+    button { background: #243249; color: var(--text); border: 1px solid #3b4f6e; padding: 0.55rem 0.85rem; border-radius: 6px; cursor: pointer; text-align: left; width: 100%; margin-bottom: 0.45rem; font-size: 0.9rem; }
+    button:hover { border-color: var(--gold); background: #2d3e59; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.8rem; }
+    .tab-btn { width: auto; text-align: center; padding: 0.4rem 0.75rem; font-weight: 600; font-size: 0.84rem; }
+    .tab-btn.active { border-color: var(--gold); color: var(--gold); background: #1e293b; }
+    .controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.45rem; }
+    .controls button { text-align: center; font-size: 0.82rem; margin: 0; }
+    .badge { display: inline-block; padding: 0.15rem 0.5rem; background: #0b1120; border: 1px solid var(--gold); color: var(--gold); border-radius: 4px; font-size: 0.78rem; }
+    .log-box { font-size: 0.84rem; color: #cbd5e1; background: #0f172a; padding: 0.6rem; border-radius: 6px; margin-top: 0.6rem; border-left: 3px solid var(--accent); }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.88); display: flex; align-items: center; justify-content: center; z-index: 50; }
+    .modal { background: var(--panel); border: 1px solid var(--gold); border-radius: 12px; padding: 1.5rem; max-width: 520px; width: 92%; }
+    input, select { width: 100%; padding: 0.5rem; margin: 0.3rem 0 0.8rem; background: #0f172a; color: var(--text); border: 1px solid #334155; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <!-- Character Creation Modal (Section A4) -->
+  <div class="modal-backdrop" id="char-modal">
+    <div class="modal">
+      <h2>Create Your Traveler (Act 1)</h2>
+      <p style="font-size:0.88rem; color:#cbd5e1;">You are not a chosen one. You win by earning trust across the eight islands of the Lantern Accord.</p>
+      <label>Name</label>
+      <input id="cc-name" value="Rowan" />
+      <label>Faith / Tradition (Seven Lamplighters)</label>
+      <select id="cc-faith">
+        <option value="Lantern-folk">Lantern-folk</option>
+        <option value="Muslim">Muslim</option>
+        <option value="Hindu">Hindu</option>
+        <option value="Christian">Christian</option>
+        <option value="Sikh">Sikh</option>
+        <option value="Buddhist">Buddhist</option>
+        <option value="Jewish">Jewish</option>
+        <option value="Parsi">Parsi</option>
+      </select>
+      <label>Background (Starting Skills & Hook)</label>
+      <select id="cc-bg">
+        <option value="disgraced_clerk">Disgraced Clerk (+Business, +Negotiation — reads forged ledgers)</option>
+        <option value="dock_orphan">Dock Orphan (+Stealth, +Seamanship — knows harbor smuggling routes)</option>
+        <option value="runaway_noble">Runaway Noble (+Charm, +Negotiation — recognized by Council houses)</option>
+        <option value="ex_soldier">Ex-Soldier (+Combat, +Leadership — respected by naval crews)</option>
+        <option value="traveling_cook">Traveling Cook (+Cooking, +Charm — welcome in every tavern)</option>
+        <option value="shipwreck_survivor">Shipwreck Survivor (+Seamanship, +Crafting — owes a debt to Black Tide)</option>
+      </select>
+      <button style="background:#d97706; color:#0b1120; font-weight:bold; text-align:center;" onclick="window.startJourney()">Begin on Lantern Quay &rarr;</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <aside class="card" id="sidebar"></aside>
+    <main style="display:flex; flex-direction:column; gap:1rem;">
+      <div class="card" style="padding:0.75rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem; gap:0.5rem;">
+          <h1 style="margin:0; font-size:1.2rem;">Sea of a Thousand Lanterns</h1>
+          <div style="display:flex; gap:0.4rem;">
+            <button style="width:auto; margin:0;" onclick="window.toggleTownView()" id="btn-town-toggle">Return to 2D Sea</button>
+            <button style="width:auto; margin:0;" onclick="window.saveSlot()">Save</button>
+            <button style="width:auto; margin:0;" onclick="window.loadSlot()">Load</button>
+          </div>
+        </div>
+        <canvas id="seaCanvas" width="920" height="440"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="tabs">
+          <button class="tab-btn active" id="tab-story" onclick="window.setTab('story')">Main Chronicle</button>
+          <button class="tab-btn" id="tab-island" onclick="window.setTab('island')">Island & Routes</button>
+          <button class="tab-btn" id="tab-circle" onclick="window.setTab('circle')">Circle & Romance</button>
+          <button class="tab-btn" id="tab-act4" onclick="window.setTab('act4')">Act 4: Building & Reforms</button>
+          <button class="tab-btn" id="tab-ledger" onclick="window.setTab('ledger')">True Ledger & Skills</button>
+        </div>
+        <div id="panel-content"></div>
+        <hr style="border-color:#293548; margin:0.9rem 0;" />
+        <div class="controls">
+          <button onclick="window.doAction('work')">Work Shift (+18c)</button>
+          <button onclick="window.doAction('eat')">Eat Meal (-4c)</button>
+          <button onclick="window.doAction('sleep')">Sleep (+Energy)</button>
+          <button onclick="window.doAction('rest')">Explore / Rest</button>
+        </div>
+        <div class="log-box" id="event-log">Welcome aboard. Sail to any island on the 2D Sea Chart or enter the 2D Town View.</div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module">
+    import {
+      createNewGameState, advanceSlot, chooseOption, evaluateCondition,
+      applyEffects, checkIntimacyGate, saveGame, loadGame
+    } from "./engine.js";
+    import { ISLANDS_DATA, SCENES, RANDOM_EVENTS } from "./data/worldData.js";
+    import { CONFIG } from "./config.js";
+    import { SeaMap2D } from "./map2d.js";
+
+    let state = createNewGameState();
+    let activeTab = "story";
+    let inTownMode = true;
+
+    const log = (msg) => { document.getElementById("event-log").textContent = msg; };
+
+    const seaMap = new SeaMap2D(
+      document.getElementById("seaCanvas"),
+      () => state,
+      (islandId) => {
+        const target = ISLANDS_DATA[islandId];
+        const liberated = Object.values(state.islands).filter(i => i.liberated).length;
+        if (target.requiresLiberated && liberated < target.requiresLiberated) {
+          log(`${target.name} is blockaded! Liberate at least ${target.requiresLiberated} islands first (currently ${liberated}).`);
+seaMap.enterTown();
+          return;
+        }
+        if (state.player.currentIsland !== islandId) {
+          const fare = target.fare || 0;
+          if (state.player.coins >= fare) {
+            state.player.coins -= fare;
+            state.player.currentIsland = islandId;
+            advanceSlot(state, "rest");
+            log(`Docked at ${target.name} (-${fare}c harbor supplies).`);
+          } else {
+            log(`Not enough coins (${fare}c needed) to dock at ${target.name}.`);
+            return;
+          }
+        }
+        activeTab = "island";
+        inTownMode = true;
+        seaMap.enterTown();
+        document.getElementById("btn-town-toggle").textContent = "Return to 2D Sea";
+        render();
+      },
+      (zoneId) => {
+        const isl = ISLANDS_DATA[state.player.currentIsland];
+        if (zoneId === "lighthouse") {
+          activeTab = "island";
+          log(`Arrived at ${isl.name}'s Lighthouse & Official Hall. Choose a liberation route below!`);
+        } else if (zoneId === "market") {
+          window.doAction("work");
+          log(`Worked a shift at ${isl.name}'s Harbor Market (+18c).`);
+        } else if (zoneId === "faith_hall") {
+          applyEffects(state, { harmony: 3 });
+          advanceSlot(state, "rest");
+          log(`Visited the Interfaith Sanctuary on ${isl.name}. Interfaith Harmony +3 (${state.worldStats.interfaithHarmony}%).`);
+        } else if (zoneId === "archive") {
+          const islState = state.islands[isl.id];
+          if (!islState.trueLedgerPageFound) {
+            applyEffects(state, { island: { id: isl.id, support: 6, trueLedgerPageFound: true }, skillUp: { Stealth: 2 } });
+            log(`Recovered ${isl.name}'s hidden Page of the True Ledger from a Quiet Ledger witness!`);
+          } else {
+            log(`You already hold ${isl.name}'s True Ledger Page.`);
+          }
+        }
+        render();
+      }
+    );
+
+    window.startJourney = () => {
+      state = createNewGameState({
+        name: document.getElementById("cc-name").value || "Rowan",
+        faith: document.getElementById("cc-faith").value,
+        background: document.getElementById("cc-bg").value,
+      });
+      document.getElementById("char-modal").style.display = "none";
+      log(`Welcome, ${state.player.name} (${state.player.faith}). Your journey begins on Lantern Quay.`);
+      render();
+    };
+
+    window.toggleTownView = () => {
+      inTownMode = !inTownMode;
+      if (inTownMode) {
+        seaMap.enterTown();
+        document.getElementById("btn-town-toggle").textContent = "Return to 2D Sea";
+      } else {
+        seaMap.exitTown();
+        document.getElementById("btn-town-toggle").textContent = "Return to 2D Sea";
+      }
+    };
+
+    window.setTab = (t) => { activeTab = t; render(); };
+    window.doAction = (act) => {
+      advanceSlot(state, act);
+      if (Math.random() < 0.35) {
+        const ev = RANDOM_EVENTS[Math.floor(Math.random() * RANDOM_EVENTS.length)];
+        applyEffects(state, ev.effects);
+        log(`Random Event: ${ev.title} (${ev.effects.coins >= 0 ? "+" : ""}${ev.effects.coins}c)`);
+      } else {
+        log(`Completed ${act}. Time is now ${CONFIG.time.slotsPerDay[state.calendar.slotIndex]}.`);
+      }
+      render();
+    };
+
+    window.pickChoice = (idx) => {
+      chooseOption(state, SCENES, idx);
+      render();
+    };
+
+    window.attemptRoute = (islandId, routeIdx) => {
+      const data = ISLANDS_DATA[islandId];
+      const route = data.routes[routeIdx];
+      const skillVal = state.player.skills[route.skill] || 15;
+      const chance = Math.min(95, Math.max(25, 40 + skillVal));
+      advanceSlot(state, "rest");
+      if (Math.random() * 100 <= chance) {
+        applyEffects(state, {
+          heat: route.heat,
+          skillUp: { [route.skill]: 3 },
+          island: { id: islandId, support: route.support, officialRemoved: true, systemicReformDone: true, trueLedgerPageFound: route.page },
+        });
+        const liberated = Object.values(state.islands).filter(i => i.liberated).length;
+        if (liberated >= 4 && state.informantId) {
+          const inf = state.relationships[state.informantId];
+          log(`LIBERATED ${data.name}! Midpoint Warning: Watch Ledger clues point to ${inf.name} (${inf.familyDebtInLedger}c debt).`);
+        } else {
+          log(`SUCCESS (${Math.round(chance)}% odds)! ${data.official} removed on ${data.name} and ${data.reform} enacted!`);
+        }
+      } else {
+        applyEffects(state, { heat: 4 });
+        log(`SETBACK (${Math.round(chance)}% odds) on ${data.name}. Train ${route.skill} or build Support and try again!`);
+      }
+      render();
+    };
+
+    window.enactReform = (key) => {
+      if (state.player.coins < 100) {
+        log("Need 100c to fund administrative rollout of a National Reform.");
+        return;
+      }
+      state.player.coins -= 100;
+      applyEffects(state, { nationalReform: key });
+      log(`Ratified National Reform: ${key}. World Corruption dropped to ${state.worldStats.corruption}%!`);
+      render();
+    };
+
+    window.chatPartner = (id) => {
+      const rel = state.relationships[id];
+      rel.affection = Math.min(100, rel.affection + 4);
+      rel.trust = Math.min(100, rel.trust + 3);
+      rel.daysSinceSeen = 0;
+      if (rel.affection >= 55 && rel.status === "Crush") rel.status = "Dating";
+      log(`Spent time talking with ${rel.name}. Affection: ${rel.affection}, Trust: ${rel.trust} (${rel.status}).`);
+      render();
+    };
+
+    window.testIntimacy = (id) => {
+      const gate = checkIntimacyGate(state, id, true);
+      log(gate.allowed ? `${state.relationships[id].name}: Intimacy scene unlocked (fade to black — respectful & consensual).` : `Blocked: ${gate.reason}`);
+    };
+
+    window.saveSlot = () => { localStorage.setItem("sotl_save", saveGame(state)); log("Saved to localStorage."); };
+    window.loadSlot = () => {
+      const raw = localStorage.getItem("sotl_save");
+      if (raw) { state = loadGame(raw); document.getElementById("char-modal").style.display = "none"; render(); log("Loaded save."); }
+    };
+
+    function render() {
+      ["story", "island", "circle", "act4", "ledger"].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle("active", activeTab === t);
+      });
+
+      const slotName = CONFIG.time.slotsPerDay[state.calendar.slotIndex];
+      const pagesFound = Object.values(state.islands).filter(i => i.trueLedgerPageFound).length;
+      const liberated = Object.values(state.islands).filter(i => i.liberated).length;
+      const curIsl = ISLANDS_DATA[state.player.currentIsland];
+
+      document.getElementById("sidebar").innerHTML = `
+        <h3>${state.player.name} (${state.player.faith})</h3>
+        <div class="stat-row"><span>Day ${state.calendar.day}, Year ${state.calendar.year}</span><span class="badge">${slotName}</span></div>
+        <div class="stat-row"><span>Docked At</span><strong>${curIsl.name}</strong></div>
+        <div class="stat-row"><span>Coins</span><strong>${state.player.coins}c</strong></div>
+        <div class="stat-row"><span>World Corruption</span><strong>${state.worldStats.corruption}%</strong></div>
+        <div class="stat-row"><span>Council Heat</span><strong>${state.worldStats.heat}/100</strong></div>
+        <div class="stat-row"><span>Interfaith Harmony</span><strong>${state.worldStats.interfaithHarmony}%</strong></div>
+        <div class="stat-row"><span>True Ledger Pages</span><strong>${pagesFound}/8</strong></div>
+        <div class="stat-row"><span>Islands Liberated</span><strong>${liberated}/8</strong></div>
+        <hr style="border-color:#293548;" />
+        <h3>Needs</h3>
+        ${Object.entries(state.player.needs).map(([k, v]) => `
+          <div class="stat-row"><span>${k.toUpperCase()}</span><span>${Math.round(v)}%</span></div>
+          <div class="bar"><div class="bar-fill" style="width:${v}%"></div></div>
+        `).join("")}
+      `;
+
+      const panel = document.getElementById("panel-content");
+      if (activeTab === "island") {
+        const islState = state.islands[curIsl.id];
+        panel.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="margin:0;">${curIsl.name}</h2>
+            <span class="badge">${islState.liberated ? "LIBERATED" : "UNDER COUNCIL RULE"}</span>
+          </div>
+          <p style="font-size:0.9rem; color:#cbd5e1; margin:0.4rem 0;">
+            <strong>Official:</strong> ${curIsl.official} | <strong>Weakness:</strong> ${curIsl.weakness}<br/>
+            <strong>Systemic Reform:</strong> ${curIsl.reform} | <strong>Public Support:</strong> ${islState.support}%
+          </p>
+          ${islState.liberated
+            ? `<p style="color:#4ade80;">Lanterns burn bright across ${curIsl.name}. ${curIsl.reform} is active!</p>`
+            : curIsl.routes.map((r, idx) => `
+                <button onclick="window.attemptRoute('${curIsl.id}', ${idx})">
+                  &rarr; ${r.label} <span style="color:#fbbf24;">[${r.skill}: ${state.player.skills[r.skill]}]</span>
+                </button>
+              `).join("") || `<p>Travel here once 6 islands are liberated to trigger the Act 3 Throne Assembly in the Main Chronicle tab.</p>`
+          }
+        `;
+      } else if (activeTab === "story") {
+        const scene = SCENES[state.quests.activeSceneId];
+        if (!scene) {
+          panel.innerHTML = `<h2>Chronicle Complete</h2><p>Ending Achieved: <strong>${state.endingReached}</strong> | Final World Corruption: <strong>${state.worldStats.corruption}%</strong></p>`;
+          return;
+        }
+        const choices = scene.choices.filter(c => evaluateCondition(state, c.conditions));
+        panel.innerHTML = `
+          <div class="badge" style="margin-bottom:0.4rem;">${scene.speaker}</div>
+          <p style="line-height:1.55;">${scene.text}</p>
+          ${choices.map((c, idx) => `<button onclick="window.pickChoice(${idx})">&rarr; ${c.label}</button>`).join("")}
+        `;
+      } else if (activeTab === "circle") {
+        panel.innerHTML = Object.values(state.relationships).map(r => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:0.4rem 0; border-bottom:1px solid #293548;">
+            <div>
+              <strong>${r.name}</strong> <span class="badge">${r.role} • ${r.status}</span><br/>
+              <span style="font-size:0.82rem; color:#94a3b8;">Affection: ${r.affection} | Trust: ${r.trust} | Sharing: ${r.comfortWithSharing}</span>
+            </div>
+            <div style="display:flex; gap:0.4rem;">
+              <button style="width:auto; margin:0;" onclick="window.chatPartner('${r.id}')">Talk (+Aff/+Trust)</button>
+              <button style="width:auto; margin:0;" onclick="window.testIntimacy('${r.id}')">Intimacy Gate</button>
+            </div>
+          </div>
+        `).join("");
+      } else if (activeTab === "act4") {
+        panel.innerHTML = `
+          <h3>National Reforms (Push World Corruption Below 10%)</h3>
+          <p style="font-size:0.86rem; color:#cbd5e1;">Current World Corruption: <strong>${state.worldStats.corruption}%</strong> (Victory requires &lt; 10%).</p>
+          <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:0.5rem;">
+            ${Object.entries(state.nationalReforms).map(([k, done]) => `
+              <button ${done ? "disabled" : ""} onclick="window.enactReform('${k}')">
+                ${done ? "✓ Enacted: " : "Ratify (100c): "} <strong>${k}</strong>
+              </button>
+            `).join("")}
+          </div>
+        `;
+      } else if (activeTab === "ledger") {
+        panel.innerHTML = `
+          <h3>Skills</h3>
+          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.4rem; margin-bottom:0.8rem;">
+            ${Object.entries(state.player.skills).map(([k, v]) => `<div class="stat-row" style="background:#0f172a; padding:0.35rem 0.6rem; border-radius:4px;"><span>${k}</span><strong>${v}</strong></div>`).join("")}
+          </div>
+          <h3>True Ledger Pages</h3>
+          <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:0.4rem;">
+            ${Object.values(ISLANDS_DATA).map(i => {
+              const found = state.islands[i.id].trueLedgerPageFound;
+              return `<div style="padding:0.4rem; border-radius:4px; border:1px solid ${found ? "#f59e0b" : "#334155"}; font-size:0.82rem; text-align:center;">${i.name}<br/><strong>${found ? "PAGE FOUND" : "Hidden"}</strong></div>`;
+            }).join("")}
+          </div>
+        `;
+      }
+    }
+    render();
+  </script>
+</body>
+</html>

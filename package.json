@@ -1,0 +1,9 @@
+{
+  "name": "sea-of-a-thousand-lanterns",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "node test.js",
+    "start": "npx serve ."
+  }
+}
