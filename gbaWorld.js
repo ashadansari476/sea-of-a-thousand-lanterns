@@ -7,6 +7,8 @@ import { createNewGameState, advanceSlot, applyEffects, calculateWorldCorruption
 import { CONFIG } from "./config.js";
 import { SFX } from "./audio.js";
 import { SEA_ENCOUNTERS, triggerMidpointTwistCutscene, triggerSkyglassAssemblyCutscene } from "./encounters.js";
+import { OFFICIAL_BOSS_MOVES, TOWN_FACTION_NPCS, triggerSweetheartStage, checkAct4Progression } from "./partA_story.js";
+import { logSecret, checkSecretDiscoveryCutscene, tryStartFamily, nurtureChild, rollOverworldRandomEvent } from "./partB_systems.js";
 
 const OFFICIAL_PALETTES = {
   lantern_quay: { tunic: "#7f1d1d", hair: "#94a3b8", trim: "#fde047" },
@@ -184,7 +186,7 @@ export class GbaPokemonGame {
   }
 
   handleMenuInput(k) {
-    const items = ["SEA_CHART", "TRUE_LEDGER", "CIRCLE", "SKILLS", "ASSETS", "SAVE_REST"];
+    const items = ["SEA_CHART", "TRUE_LEDGER", "CIRCLE", "FAMILY_SECRETS", "ASSETS", "SAVE_REST"];
     if (!this.menuSubScreen) {
       if (k === "arrowup" || k === "w") this.menuCursor = (this.menuCursor - 1 + items.length) % items.length;
       if (k === "arrowdown" || k === "s") this.menuCursor = (this.menuCursor + 1) % items.length;
@@ -215,6 +217,24 @@ export class GbaPokemonGame {
         this.menuOpen = false;
         this.menuSubScreen = null;
         this.openDialogue(r.name, `Bond strengthened! Affection: ${r.affection}, Trust: ${r.trust} (${r.status}). Intimacy Gate: ${gate.reason}.`, { tunic: "#0d9488", trim: "#fde047" }, null, null, "happy");
+      }
+    } else if (this.menuSubScreen === "FAMILY_SECRETS") {
+      if (k === "arrowup" || k === "w") this.subCursor = (this.subCursor - 1 + 3) % 3;
+      if (k === "arrowdown" || k === "s") this.subCursor = (this.subCursor + 1) % 3;
+      if (k === "e" || k === " " || k === "enter") {
+        this.menuOpen = false;
+        this.menuSubScreen = null;
+        if (this.subCursor === 0) tryStartFamily(this);
+        else if (this.subCursor === 1) {
+          if (this.state.family.children.length > 0) nurtureChild(this, 0, "Curiosity");
+          else logSecret(this.state, "Copied Magistrate Thorne's private cipher at night", 85, 2);
+        } else {
+          // Advance 14 days to progress pregnancy/child growth
+          for (let d = 0; d < 14; d++) advanceSlot(this.state, "sleep");
+          if (!checkSecretDiscoveryCutscene(this)) {
+            this.openDialogue("Time Passed (14 Days)", "Two weeks pass across the archipelago. Family milestones and daily income updated!", { tunic: "#15803d" }, null, null, "happy");
+          }
+        }
       }
     } else if (this.menuSubScreen === "ASSETS") {
       if (k === "arrowup" || k === "w") this.subCursor = (this.subCursor - 1 + 3) % 3;
@@ -261,22 +281,19 @@ export class GbaPokemonGame {
           this.mode = "TOWN";
           this.hero = { x: 680, y: 690, dir: "up", frame: 0, tick: 0 };
           SFX.playChime();
-          this.openDialogue(isl.name, `Docked at ${isl.name}! Explore the town buildings or confront ${isl.official}.`, { tunic: "#0369a1", trim: "#fde047" }, null, null, "happy");
+          if (!checkSecretDiscoveryCutscene(this) && !rollOverworldRandomEvent(this)) { this.openDialogue(isl.name, `Docked at ${isl.name}! Explore the town buildings or confront ${isl.official}.`, { tunic: "#0369a1", trim: "#fde047" }, null, null, "happy"); }
           return;
         }
       }
     } else if (this.mode === "TOWN") {
       if (Math.hypot(this.hero.x - 620, this.hero.y - 380) < 45) {
-        this.state.relationships.sweetheart.affection = Math.min(100, this.state.relationships.sweetheart.affection + 3);
-        this.state.relationships.sweetheart.trust = Math.min(100, this.state.relationships.sweetheart.trust + 2);
-        this.openDialogue(
-          "Talia (Sweetheart)",
-          `Stay safe on ${islData.name}, ${this.state.player.name}. Visit the Ledger Archive in the southeast before challenging ${islData.official}!`,
-          { tunic: "#0d9488", hair: "#7c2d12", trim: "#fde047" },
-          null,
-          null,
-          "happy"
-        );
+        triggerSweetheartStage(this);
+        return;
+      }
+      if (Math.hypot(this.hero.x - 740, this.hero.y - 380) < 45) {
+        const fNpc = TOWN_FACTION_NPCS[islData.id] || TOWN_FACTION_NPCS.lantern_quay;
+        this.openDialogue(fNpc.name, fNpc.prompt, fNpc.palette, fNpc.choices, (idx) => fNpc.onChoice(this, idx), "happy");
+        return;
       }
     } else if (this.mode === "INTERIOR") {
       if (Math.hypot(this.hero.x - 480, this.hero.y - 175) < 55) {
@@ -331,12 +348,7 @@ export class GbaPokemonGame {
       heroMaxHp: 100,
       cursor: 0,
       log: `${islData.official} blocks your path! (${hasPage ? "True Ledger Page READY!" : "Tip: Find the Ledger Page first for 2x impact!"})`,
-      moves: [
-        { name: "PRESENT LEDGER EVIDENCE", skill: "Business", power: hasPage ? 55 : 25 },
-        { name: "RALLY THE TOWNSFOLK", skill: "Charm", power: 38 },
-        { name: "APPEAL TO THE ACCORD", skill: "Negotiation", power: 35 },
-        { name: "USE HOT STEW (+35 HP)", skill: "heal", power: 35 },
-      ],
+      moves: (OFFICIAL_BOSS_MOVES[islData.id] || OFFICIAL_BOSS_MOVES.lantern_quay)(hasPage),
     };
   }
 
@@ -484,6 +496,7 @@ export class GbaPokemonGame {
         this.mode = "TOWN";
         this.hero = { x: b ? b.doorX : 680, y: b ? b.doorY + 20 : 400, dir: "down", frame: 0, tick: 0 };
         SFX.playTone(320, 0.08, "triangle", 0.05);
+        checkAct4Progression(this);
         return;
       }
 
@@ -613,14 +626,21 @@ export class GbaPokemonGame {
       drawPixelLantern(ctx, b.doorX + 34, b.doorY - 8, islState.liberated);
     });
 
-    // Sweetheart Talia in town square
+    // Sweetheart Talia & Island Faction Envoy in town square
+    const fNpc = TOWN_FACTION_NPCS[islData.id] || TOWN_FACTION_NPCS.lantern_quay;
     drawPixelCharacter(ctx, 620, 380, "down", 0, { tunic: "#0d9488", hair: "#7c2d12", trim: "#fde047" });
+    drawPixelCharacter(ctx, 740, 380, "down", 0, fNpc.palette);
     drawPixelCharacter(ctx, this.hero.x, this.hero.y, this.hero.dir, this.hero.frame, { tunic: "#1d4ed8", trim: "#fbbf24" });
 
     if (Math.hypot(this.hero.x - 620, this.hero.y - 380) < 45) {
       ctx.fillStyle = "#0f172a"; ctx.fillRect(555, 336, 130, 18);
       ctx.fillStyle = "#fde047"; ctx.font = "bold 10px monospace"; ctx.textAlign = "center";
       ctx.fillText("[E] Talk to Talia", 620, 349);
+    }
+    if (Math.hypot(this.hero.x - 740, this.hero.y - 380) < 45) {
+      ctx.fillStyle = "#0f172a"; ctx.fillRect(665, 336, 150, 18);
+      ctx.fillStyle = "#38bdf8"; ctx.font = "bold 10px monospace"; ctx.textAlign = "center";
+      ctx.fillText("[E] Faction Envoy", 740, 349);
     }
 
     ctx.restore();
@@ -727,7 +747,7 @@ export class GbaPokemonGame {
     ctx.fillStyle = "#0f172a"; ctx.strokeStyle = "#f8fafc"; ctx.lineWidth = 3;
     ctx.fillRect(670, 50, 270, 280); ctx.strokeRect(670, 50, 270, 280);
 
-    const labels = ["SEA CHART (8 ISLANDS)", "TRUE LEDGER PAGES", "CIRCLE & ROMANCE", "SKILLS & NEEDS", "BAG, SHIP & COMPANY", "REST & SAVE GAME"];
+    const labels = ["SEA CHART (8 ISLANDS)", "TRUE LEDGER PAGES", "CIRCLE & ROMANCE", "FAMILY & SECRETS", "BAG, SHIP & COMPANY", "REST & SAVE GAME"];
     labels.forEach((lbl, idx) => {
       const y = 92 + idx * 38;
       ctx.fillStyle = this.menuCursor === idx ? "#fde047" : "#f8fafc";
@@ -764,6 +784,26 @@ export class GbaPokemonGame {
         });
         ctx.fillStyle = "#38bdf8"; ctx.font = "12px monospace";
         ctx.fillText("Press ENTER on a character to spend time together (+Affection/+Trust)", 65, 460);
+      } else if (this.menuSubScreen === "FAMILY_SECRETS") {
+        const kids = this.state.family.children;
+        const pregs = this.state.family.pregnancies;
+        const secs = this.state.secretsLedger;
+        ctx.fillStyle = "#e2e8f0"; ctx.font = "13px monospace";
+        ctx.fillText(`Pregnancies: ${pregs.length} (${pregs[0] ? pregs[0].daysElapsed + "/84d" : "None"}) | Children: ${kids.length}/6 | Active Secrets: ${secs.length}`, 65, 120);
+        if (kids[0]) {
+          ctx.fillStyle = "#4ade80";
+          ctx.fillText(`Child 1: ${kids[0].name} [${kids[0].stage.toUpperCase()}] — Curiosity: ${kids[0].traits.Curiosity}, Kindness: ${kids[0].traits.Kindness}`, 65, 148);
+        }
+        const fOpts = [
+          "Start a Family with Talia (Requires Intimacy Gate)",
+          kids.length > 0 ? "Teach Child 1 (+5 Curiosity Trait)" : "Log Secret Investigation Note (Tests Secrets Ledger)",
+          "Advance 14 Days (Progress Pregnancy / Child Aging & Rumors)",
+        ];
+        fOpts.forEach((o, i) => {
+          ctx.fillStyle = this.subCursor === i ? "#fde047" : "#f8fafc";
+          ctx.font = "bold 13px monospace";
+          ctx.fillText(`${this.subCursor === i ? "▶ " : "  "}${o}`, 65, 195 + i * 45);
+        });
       } else if (this.menuSubScreen === "SKILLS") {
         Object.entries(this.state.player.skills).forEach(([k, v], i) => {
           const col = i % 2 === 0 ? 65 : 350;

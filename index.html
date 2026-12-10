@@ -58,6 +58,20 @@
 <body>
   <div class="console-frame">
     <canvas id="gameCanvas" width="960" height="520"></canvas>
+    
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; gap:10px; flex-wrap:wrap;">
+      <div style="display:flex; gap:6px;">
+        <button onpointerdown="window.simKey(ArrowLeft,true)" onpointerup="window.simKey(ArrowLeft,false)">◄</button>
+        <button onpointerdown="window.simKey(ArrowUp,true)" onpointerup="window.simKey(ArrowUp,false)">▲</button>
+        <button onpointerdown="window.simKey(ArrowDown,true)" onpointerup="window.simKey(ArrowDown,false)">▼</button>
+        <button onpointerdown="window.simKey(ArrowRight,true)" onpointerup="window.simKey(ArrowRight,false)">►</button>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button onclick="window.tapKey(m)">START [M]</button>
+        <button onclick="window.tapKey(Escape)">B [ESC]</button>
+        <button style="background:#15803d; border-color:#4ade80;" onclick="window.tapKey(Enter)">A [ENTER]</button>
+      </div>
+    </div>
     <div class="bottom-bar">
       <span>CONTROLS: <strong>WASD / Arrows</strong> Move &amp; Sail • <strong>E / Space / Enter</strong> Talk, Enter Doors &amp; Select</span>
       <div style="display:flex; gap:8px;">
@@ -75,6 +89,15 @@
 
     let state = createNewGameState();
     const game = new GbaPokemonGame(document.getElementById("gameCanvas"), state);
+
+    
+    window.simKey = (key, down) => {
+      window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key }));
+    };
+    window.tapKey = (key) => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+      setTimeout(() => window.dispatchEvent(new KeyboardEvent("keyup", { key })), 60);
+    };
 
     window.toggleAudio = () => {
       const muted = SFX.toggleMute();
