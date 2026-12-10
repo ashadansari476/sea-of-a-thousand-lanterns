@@ -240,7 +240,7 @@ export function runDailyTick(state) {
     }
   }
 
-  state.player.coins = Math.max(0, state.player.coins - state.home.dailyRent);
+  state.player.coins = Math.max(0, state.player.coins - state.home.dailyRent + (state.company ? state.company.dailyProfit : 0));
   state.player.drunk = Math.max(0, state.player.drunk - 20);
   state.worldStats.heat = Math.max(0, state.worldStats.heat - CONFIG.world.heat.dailyDecay);
 
