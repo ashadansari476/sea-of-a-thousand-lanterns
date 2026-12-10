@@ -6,6 +6,7 @@ import {
 import { createNewGameState, advanceSlot, applyEffects, calculateWorldCorruption, checkIntimacyGate, saveGame } from "./engine.js";
 import { CONFIG } from "./config.js";
 import { SFX } from "./audio.js";
+import { CutsceneDirector, playAct1ArrestCutscene, playMidpointBetrayalCutscene, playSkyglassClimaxCutscene } from "./cutsceneDirector.js";
 import { SEA_ENCOUNTERS, triggerMidpointTwistCutscene, triggerSkyglassAssemblyCutscene } from "./encounters.js";
 import { OFFICIAL_BOSS_MOVES, TOWN_FACTION_NPCS, triggerSweetheartStage, checkAct4Progression } from "./partA_story.js";
 import { logSecret, checkSecretDiscoveryCutscene, tryStartFamily, nurtureChild, rollOverworldRandomEvent } from "./partB_systems.js";
@@ -64,6 +65,7 @@ export class GbaPokemonGame {
     this.alertExclamation = null;
     this.seaSteps = 0;
     this.flashTimer = 0;
+    this.director = new CutsceneDirector(this);
 
     this.buildings = [
       { id: "lighthouse", label: "OFFICIAL HALL", x: 220, y: 150, w: 160, h: 96, doorX: 300, doorY: 256 },
@@ -121,14 +123,7 @@ export class GbaPokemonGame {
             this.mode = "TOWN";
             this.alertExclamation = { x: this.hero.x, y: this.hero.y - 34, timer: 70 };
             SFX.playChime();
-            this.openDialogue(
-              "Lantern Quay Harbor",
-              `[!] Samuel Adeyemi rushes up: "Magistrate Thorne arrested Old Keeper Maren on a forged warrant! Check the Ledger Archive on the east side, then confront Thorne in the Official Hall!"`,
-              { tunic: "#1d4ed8", trim: "#fde047" },
-              null,
-              null,
-              "happy"
-            );
+            playAct1ArrestCutscene(this);
           }
         }
         return;
@@ -298,7 +293,7 @@ export class GbaPokemonGame {
     } else if (this.mode === "INTERIOR") {
       if (Math.hypot(this.hero.x - 480, this.hero.y - 175) < 55) {
         if (this.interiorType === "lighthouse") {
-          if (islData.id === "skyglass_isle") { triggerSkyglassAssemblyCutscene(this); return; }
+          if (islData.id === "skyglass_isle") { playSkyglassClimaxCutscene(this); return; }
           if (islState.liberated) {
             this.openDialogue("Town Steward", `${islData.name} is free! ${islData.reform} is active under the Lantern Accord.`, { tunic: "#15803d", trim: "#fde047" }, null, null, "happy");
           } else {
@@ -392,7 +387,7 @@ export class GbaPokemonGame {
       }
       this.mode = "INTERIOR";
       this.encounter = null;
-      if (triggerMidpointTwistCutscene(this)) return;
+      if (playMidpointBetrayalCutscene(this)) return;
       this.openDialogue(
         `${enc.island.name} LIBERATED!`,
         `${enc.enemyName} steps down in disgrace! ${enc.island.reform} is enacted and a new Lantern ignites! (World Corruption: ${this.state.worldStats.corruption}%)`,
@@ -404,7 +399,15 @@ export class GbaPokemonGame {
       return;
     }
 
-    const counterDmg = 18;
+    let counterDmg = 18;
+    if (!enc.isSeaEncounter && !enc.phase2 && enc.enemyHp <= 50) {
+      enc.phase2 = true;
+      counterDmg = 26;
+      this.flashTimer = 14;
+      SFX.playTone(160, 0.22, "sawtooth", 0.09);
+      enc.log = `PHASE 2! ${enc.enemyName} panics and invokes Emergency Council Authority (-${counterDmg} Resolve)!`;
+      return;
+    }
     enc.heroHp = Math.max(0, enc.heroHp - counterDmg);
     enc.log = `You used ${move.name} (-${dmg} Authority)! ${enc.enemyName} counters (-${counterDmg} Resolve)!`;
 
@@ -417,6 +420,8 @@ export class GbaPokemonGame {
 
   update() {
     this.waveTime += 0.04;
+    this.director.update();
+    if (this.director.active) return;
     if (this.mode === "TITLE" || this.mode === "CHAR_CREATE" || this.menuOpen || this.dialogue || this.mode === "ENCOUNTER") return;
 
     let dx = 0, dy = 0;
@@ -590,7 +595,8 @@ export class GbaPokemonGame {
     const camY = Math.max(0, Math.min(this.townH - this.canvas.height, this.hero.y - this.canvas.height / 2));
 
     ctx.save();
-    ctx.translate(-camX, -camY);
+    const sx = this.director.shakeTimer > 0 ? (Math.random() - 0.5) * 10 : 0;
+    ctx.translate(-camX + sx, -camY);
 
     const tile = 32;
     for (let y = 0; y < 710; y += tile) {
@@ -626,6 +632,7 @@ export class GbaPokemonGame {
       drawPixelLantern(ctx, b.doorX + 34, b.doorY - 8, islState.liberated);
     });
 
+    this.director.drawActors(ctx);
     // Sweetheart Talia & Island Faction Envoy in town square
     const fNpc = TOWN_FACTION_NPCS[islData.id] || TOWN_FACTION_NPCS.lantern_quay;
     drawPixelCharacter(ctx, 620, 380, "down", 0, { tunic: "#0d9488", hair: "#7c2d12", trim: "#fde047" });
